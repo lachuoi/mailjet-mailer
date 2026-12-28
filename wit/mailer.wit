@@ -1,0 +1,124 @@
+package lachuoi:mailjet-mailer@0.1.0;
+
+/// Reusable Mailjet email sender interface.
+interface mailer {
+    /// An email address with an optional display name.
+    record address {
+        email: string,
+        name: option<string>,
+    }
+
+    /// A file attached to a message.
+    ///
+    /// `base64-content` is the standard base64 encoding of the file bytes.
+    record attachment {
+        filename: string,
+        content-type: string,
+        base64-content: string,
+    }
+
+    /// A file embedded in the HTML body and referenced with `cid:<content-id>`.
+    record inlined-attachment {
+        filename: string,
+        content-type: string,
+        content-id: string,
+        base64-content: string,
+    }
+
+    /// One email message, mapped to a Mailjet Send API v3.1 message.
+    record message {
+        %from: address,
+        to: list<address>,
+        cc: list<address>,
+        bcc: list<address>,
+        reply-to: option<address>,
+        subject: option<string>,
+        text-part: option<string>,
+        html-part: option<string>,
+        attachments: list<attachment>,
+        inlined-attachments: list<inlined-attachment>,
+        /// Additional SMTP headers as `(name, value)` pairs.
+        headers: list<tuple<string, string>>,
+        /// Mailjet template ID. When set, the message content comes from the
+        /// template.
+        template-id: option<s64>,
+        /// Enable Mailjet template language processing.
+        template-language: bool,
+        /// Deliver the message even when template rendering fails.
+        template-error-deliver: bool,
+        /// Mailjet template variables as a JSON object string, for example
+        /// `{"day":"Monday"}`.
+        template-variables-json: option<string>,
+    }
+
+    /// Options applied to the whole Mailjet send request.
+    record send-options {
+        /// Validate the request without delivering email (Mailjet
+        /// `SandboxMode`). `MAILJET_SANDBOX` enables this by default too.
+        sandbox: bool,
+    }
+
+    /// Delivery metadata for one recipient.
+    record recipient-result {
+        email: string,
+        message-uuid: option<string>,
+        message-id: option<s64>,
+        message-href: option<string>,
+    }
+
+    /// A Mailjet validation error attached to a message.
+    record api-error {
+        error-identifier: option<string>,
+        error-code: option<string>,
+        status-code: option<u16>,
+        error-message: string,
+        error-related-to: list<string>,
+    }
+
+    /// Result for one message in a send request.
+    record message-result {
+        /// Mailjet status: `"success"` or `"error"`.
+        status: string,
+        to: list<recipient-result>,
+        cc: list<recipient-result>,
+        bcc: list<recipient-result>,
+        errors: list<api-error>,
+    }
+
+    /// A non-success HTTP response from the Mailjet API.
+    record api-failure {
+        status: u16,
+        body: string,
+    }
+
+    /// Failure modes for a send request.
+    variant error {
+        /// Required configuration (for example API credentials) is missing.
+        config(string),
+        /// A message failed local validation before calling Mailjet.
+        invalid-input(string),
+        /// The HTTP request could not be completed.
+        network(string),
+        /// Mailjet returned a non-success HTTP status.
+        api(api-failure),
+        /// Mailjet's response could not be parsed.
+        response(string),
+    }
+
+    /// Send one or more messages via the Mailjet Send API v3.1.
+    ///
+    /// Credentials are read from the environment at call time:
+    /// `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` (or the
+    /// `MJ_APIKEY_PUBLIC`/`MJ_APIKEY_PRIVATE` fallback). `MAILJET_API_URL`
+    /// overrides the endpoint and `MAILJET_SANDBOX` enables sandbox mode.
+    ///
+    /// Mailjet validates each message independently during a bulk send, so a
+    /// successful HTTP response can still contain per-message `"error"`
+    /// statuses and `errors`.
+    send: async func(messages: list<message>, options: option<send-options>)
+        -> result<list<message-result>, error>;
+
+    /// Send a single message.
+    send-one: async func(message: message, options: option<send-options>)
+        -> result<message-result, error>;
+}
